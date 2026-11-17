@@ -378,9 +378,17 @@ joining `edge` with its **gateway and Studio only** — `db`, `rest`, `meta` and
   Public Suffix List and shares Let's Encrypt's per-domain rate limits with every other
   user. Do not delete those volumes.
 - Operate it: `cd /opt/edge && docker compose ps | logs | up -d`. Validate a Caddyfile
-  change before applying:
-  `docker run --rm --env-file .env -v /opt/edge/Caddyfile:/etc/caddy/Caddyfile:ro -v /opt/edge/sites:/etc/caddy/sites:ro caddy:2 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`.
+  change before applying, **inside the running container** (it already mounts
+  `./sites` and carries the real env, so a new file is picked up immediately):
+  `docker exec edge-caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`
+  → expect `Valid configuration`, then `docker exec edge-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`.
   A broken site file breaks the **whole** edge on reload, so validate first.
+  > ⚠️ Do **not** validate with a throwaway `docker run --env-file .env … caddy:2`
+  > (the command this section used to give). `docker run --env-file` keeps the
+  > single quotes around the bcrypt hash in `.env` (Compose strips them), so
+  > `ots.caddy`'s `basic_auth` fails with `base64-decoding password: illegal
+  > base64 data` — a **false negative** that fails even on the config already in
+  > production, and hides any real error in a new file. Confirmed 2026-11-17.
 - Adding a project: see the handover at `~/.claude/handovers/supabase-second-project-handover.md`.
 
 ### Other projects on this VPS: atelier
@@ -408,6 +416,29 @@ project: its stack, data and backups are not managed from this repo.
   is not mid-operation.
 - A broken `atelier.caddy` breaks the **whole** edge on reload (see above) —
   validate before applying, for OTS and atelier alike.
+
+### Other projects on this VPS: PsiTransfer (file sharing)
+
+Added 2026-11-17. A temporary file-sharing service (upload → expiring download
+link), unrelated to OTS and atelier; its stack is not managed from this repo.
+
+| Piece | Where |
+|---|---|
+| Stack dir | `/opt/psitransfer` (container `psitransfer`, image `psitrax/psitransfer:2`) |
+| Edge site file | `/opt/edge/sites/files.caddy` |
+| Public host | `https://files.161-97-171-179.sslip.io` (no published host port; `edge` network only) |
+| Data | `/srv/psitransfer/data` on a **30 GB ext4 loop image** `/srv/psitransfer.img` (fstab, `nofail`) |
+| Secrets | `/opt/psitransfer/.env` (`chmod 600`): `PSITRANSFER_UPLOAD_PASS`, `PSITRANSFER_ADMIN_PASS` |
+
+- **Hard disk quota:** the loop image caps PsiTransfer at 30 GB so a full upload
+  area cannot fill `/` and starve the Supabase databases. The unmounted
+  mountpoint `/srv/psitransfer` is `chattr +i`, so if the mount fails at boot
+  writes fail instead of landing on `/`.
+- Limits: 10 GB per file/bucket, default expiry 7 days, absolute `maxAge` 30
+  days; expired files are deleted automatically. Uploads need the upload
+  password; download links are public. UI is English/German only.
+- Mount `/srv/psitransfer/data` (not the mount root): ext4's root-owned
+  `lost+found` makes PsiTransfer crash with `EACCES`.
 
 ### Exposure (what is and is not public)
 
