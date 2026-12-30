@@ -8,7 +8,20 @@
 #
 # Paths below are relative to /opt/supabase (the project directory).
 
+# Healthchecks every 60 s once healthy (idle CPU load, 2026-12-30); every 5 s
+# during start_period so dependent services do not wait a full minute.
+x-slow-healthcheck: &slow-healthcheck
+  interval: 60s
+  start_period: 90s
+  start_interval: 5s
+
 services:
+  meta:
+    healthcheck: *slow-healthcheck
+  rest:
+    healthcheck: *slow-healthcheck
+  db:
+    healthcheck: *slow-healthcheck
   # --- Services this project does not use (RFC-015 §3.2) -----------------
   # `profiles` keeps them defined but never started. Nothing remaining
   # depends on them; the gateway just 503s their routes, and Caddy blocks
@@ -31,18 +44,21 @@ services:
   # "8000:8000". The gateway and Studio also join the external `edge` network so
   # the shared Caddy can reach them (by container name — see deploy/edge).
   api-gw:
+    healthcheck: *slow-healthcheck
     ports: !override
       - "127.0.0.1:8000:8000"
     networks:
       default: {}
       edge: {}
   studio:
+    healthcheck: *slow-healthcheck
     networks:
       default: {}
       edge: {}
 
   # --- Edge Function secrets (set in /opt/supabase/.env, never committed) --
   functions:
+    healthcheck: *slow-healthcheck
     environment:
       CHALLONGE_API_KEY: ${CHALLONGE_API_KEY:-}
       CHALLONGE_SYNC_SECRET: ${CHALLONGE_SYNC_SECRET:-}
